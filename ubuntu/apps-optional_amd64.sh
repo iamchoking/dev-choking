@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Optional desktop apps for Ubuntu 22.04 (jammy) and 24.04 (noble), amd64.
+# Optional apps for Ubuntu 22.04 (jammy) and 24.04 (noble), amd64.
 set -euo pipefail
 
 usage() {
     cat <<'EOF'
 Usage: bash apps-optional_amd64.sh [--repair-korean | --create-launcher]
 
-Install WineHQ Stable and KakaoTalk for Windows on Ubuntu 22.04/24.04 LTS.
+Install Codex CLI, WineHQ Stable, and KakaoTalk on Ubuntu 22.04/24.04 LTS.
 Run as your normal user from a desktop terminal; APT uses sudo as needed.
 Complete the KakaoTalk setup wizard using its default installation folder.
 
@@ -222,6 +222,11 @@ main() {
     # https://gitlab.winehq.org/wine/wine/-/wikis/Debian-Ubuntu
     sudo apt-get update
     sudo apt-get install -y ca-certificates curl gnupg software-properties-common
+
+    # Codex CLI (standalone installer; no Node.js required).
+    curl -fsSL https://chatgpt.com/codex/install.sh | sh
+    echo '<dev-choking> Installed Codex CLI. Open a new terminal, run codex, and sign in.'
+
     sudo add-apt-repository --yes --no-update universe
     sudo dpkg --add-architecture i386
 

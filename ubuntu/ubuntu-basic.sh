@@ -24,3 +24,17 @@ echo '<dev-choking> configured git'
 sudo apt install gh -y
 
 echo '<dev-choking> installed gh'
+
+### 5. configure user aliases
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+printf -v alias_source 'source %q' "$script_dir/scripts/bash_aliases.sh"
+alias_marker='# <<<dev-choking aliases>>>'
+
+if ! grep -qxF -- "$alias_marker" "$HOME/.bashrc" 2>/dev/null; then
+    printf '\n%s\n' "$alias_marker" >> "$HOME/.bashrc"
+    if ! grep -qxF -- "$alias_source" "$HOME/.bashrc"; then
+        printf '%s\n' "$alias_source" >> "$HOME/.bashrc"
+    fi
+fi
+
+echo '<dev-choking> configured aliases; open a new terminal or run: source ~/.bashrc'

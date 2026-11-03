@@ -17,14 +17,7 @@ We will operate in this directory (`dev-choking/ubuntu`) henceforth
 
 ### 2. install basic dependencies and aliases
 
-#### Set up user alises
-
-**WARNING: this bash alias is highly catored to myself.**
-```
-./user-alias.sh 
-```
-
-#### Basic apps / dependencies
+**WARNING: these bash aliases are highly tailored to myself.**
 
 ```bash
 ./ubuntu-basic.sh
@@ -34,6 +27,7 @@ We will operate in this directory (`dev-choking/ubuntu`) henceforth
 * install terminator
 * configures git
 * installs ```gh``` (git CLI)
+* configures `.bashrc` to source [`scripts/bash_aliases.sh`](scripts/bash_aliases.sh)
 
 For Windows + Ubuntu dual boot, follow [the Ubuntu dual-boot guide](../dual-boot/UBUNTU.md)
 and see the [Windows clock notes](../dual-boot/WINDOWS.md). Windows clock handling
@@ -110,12 +104,15 @@ TODO: other distros
 
 ***
 ### 5. Install Accessory Apps
-On **Ubuntu 22.04 or 24.04 LTS (amd64)**, install Wine and KakaoTalk from a
+On **Ubuntu 22.04 or 24.04 LTS (amd64)**, install Codex CLI, Wine, and KakaoTalk from a
 desktop terminal as your normal user:
 
 ```bash
 bash ./apps-optional_amd64.sh
 ```
+
+Codex CLI uses the [official standalone installer](https://learn.chatgpt.com/docs/codex/cli)
+(no Node.js required). After setup, open a new terminal, run `codex`, and sign in.
 
 The script enables the matching WineHQ repository and 32-bit dependencies,
 installs WineHQ Stable and Korean fonts, and downloads the Windows installer
