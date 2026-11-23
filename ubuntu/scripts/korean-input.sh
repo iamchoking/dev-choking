@@ -4,25 +4,28 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: bash setup-korean-input.sh [--skip-install] [--switch-keys KEYS]
+Usage: bash scripts/korean-input.sh [--skip-install] [--skip-update] [--switch-keys KEYS]
 
 Run as your desktop user in an Ubuntu GNOME terminal (not with sudo).
 Installs Korean support and replaces input sources with Korean (Hangul).
 English remains available through the Hangul engine's Latin mode.
 
   --skip-install       Configure only; required packages must already be installed.
-  --switch-keys KEYS   IBus key list (default: Hangul,Shift+space).
+  --skip-update        Install from the existing APT index.
+  --switch-keys KEYS   IBus key list (first setup defaults to Hangul,Shift+space).
   -h, --help           Show this help.
 
-Example: bash setup-korean-input.sh --switch-keys 'Hangul,Shift+space,Alt_R'
+Example: bash scripts/korean-input.sh --switch-keys 'Hangul,Shift+space,Alt_R'
 EOF
 }
 
 install=true
-switch_keys='Hangul,Shift+space'
+update=true
+switch_keys=''
 while (($#)); do
     case $1 in
         --skip-install) install=false; shift ;;
+        --skip-update) update=false; shift ;;
         --switch-keys)
             if [[ $# -lt 2 || -z $2 || $2 == --* ]]; then
                 echo '--switch-keys requires a nonempty IBus key list.' >&2
@@ -53,9 +56,19 @@ if [[ $ID != ubuntu ]]; then
 fi
 
 if $install; then
-    sudo apt-get update
+    if $update; then
+        sudo apt-get update
+    fi
     sudo apt-get install -y ibus ibus-hangul im-config language-pack-ko \
         language-pack-gnome-ko fonts-noto-cjk
+fi
+
+hangul_source="[('ibus', 'hangul')]"
+if [[ -z $switch_keys ]]; then
+    switch_keys='Hangul,Shift+space'
+    if [[ $(gsettings get org.gnome.desktop.input-sources sources) == "$hangul_source" ]]; then
+        switch_keys=$(gsettings get org.freedesktop.ibus.engine.hangul switch-keys)
+    fi
 fi
 
 # Save each setting as a quoted CLI command before making user-level changes.
@@ -98,7 +111,7 @@ gsettings set org.freedesktop.ibus.general preload-engines "['hangul']"
 gsettings set org.freedesktop.ibus.engine.hangul switch-keys "$switch_keys"
 gsettings set org.freedesktop.ibus.engine.hangul initial-input-mode 'latin'
 gsettings set org.freedesktop.ibus.engine.hangul disable-latin-mode false
-gsettings set org.gnome.desktop.input-sources sources "[('ibus', 'hangul')]"
+gsettings set org.gnome.desktop.input-sources sources "$hangul_source"
 
 echo 'Configured Korean (Hangul), starting in English mode.'
 gsettings get org.gnome.desktop.input-sources sources

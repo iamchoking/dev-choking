@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# Optional apps for Ubuntu 22.04 (jammy) and 24.04 (noble), amd64.
 set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: bash apps-optional_amd64.sh [--repair-korean | --create-launcher]
+Usage: bash scripts/kakaotalk.sh [--repair-korean | --create-launcher | --skip-update]
 
-Install Codex CLI, WineHQ Stable, and KakaoTalk on Ubuntu 22.04/24.04 LTS.
-Run as your normal user from a desktop terminal; APT uses sudo as needed.
-Complete the KakaoTalk setup wizard using its default installation folder.
+Install WineHQ Stable and KakaoTalk on Ubuntu 22.04/24.04 LTS (amd64).
+Run as your normal user from a desktop terminal.
 
   --repair-korean   Install and configure Korean fonts in the existing prefix.
                     Restart KakaoTalk after repairing; no reinstall is needed.
   --create-launcher Create application-menu and desktop shortcuts for an
                     existing KakaoTalk installation, without reinstalling it.
+  --skip-update     Use the current APT index until the WineHQ source is added.
 EOF
 }
 
@@ -74,7 +73,7 @@ find_kakaotalk_exe() {
             return 0
         fi
     done
-    echo 'KakaoTalk was not found in the default folder. Complete setup and rerun this script.' >&2
+    echo 'KakaoTalk.exe is missing from the default folders in the Wine prefix.' >&2
     return 1
 }
 
@@ -162,11 +161,12 @@ EOF
 }
 
 main() {
-    local repair_korean=false create_launcher=false codename installer kakao_exe
+    local repair_korean=false create_launcher=false update=true codename installer kakao_exe
     case ${1:-} in
         -h|--help) usage; return 0 ;;
         --repair-korean) repair_korean=true; shift ;;
         --create-launcher) create_launcher=true; shift ;;
+        --skip-update) update=false; shift ;;
         '') ;;
         *) usage >&2; return 1 ;;
     esac
@@ -211,7 +211,7 @@ main() {
         return 0
     fi
     if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} ]]; then
-        echo 'Run from a terminal inside your logged-in desktop to open the setup wizard.' >&2
+        echo 'Run from a terminal in your desktop session.' >&2
         return 1
     fi
 
@@ -220,12 +220,10 @@ main() {
 
     # WineHQ publishes separate packages for each Ubuntu release.
     # https://gitlab.winehq.org/wine/wine/-/wikis/Debian-Ubuntu
-    sudo apt-get update
+    if $update; then
+        sudo apt-get update
+    fi
     sudo apt-get install -y ca-certificates curl gnupg software-properties-common
-
-    # Codex CLI (standalone installer; no Node.js required).
-    curl -fsSL https://chatgpt.com/codex/install.sh | sh
-    echo '<dev-choking> Installed Codex CLI. Open a new terminal, run codex, and sign in.'
 
     sudo add-apt-repository --yes --no-update universe
     sudo dpkg --add-architecture i386
@@ -244,26 +242,23 @@ main() {
     sudo apt-get install -y --install-recommends winehq-stable fontconfig fonts-noto-cjk fonts-nanum \
         xdg-user-dirs desktop-file-utils libglib2.0-bin
 
-    # The non-beta Windows installer linked from Kakao's official download page.
-    # https://www.kakaocorp.com/page/service/all
-    installer=$download_dir/KakaoTalk_Setup.exe
-    curl --fail --location --retry 3 --output "$installer" \
-        https://lk.kakaocdn.net/talkpc/talk/win32/x64/KakaoTalk_Setup.exe
-
-    wineboot --init
+    # Suppress Wine's optional Mono and Gecko prompts during prefix setup.
+    WINEDLLOVERRIDES='mscoree,mshtml=' wineboot --init
     winecfg -v win10
     configure_korean_fonts
 
-    echo '<dev-choking> Opening KakaoTalk setup. Keep the default installation folder.'
-    echo 'On the final page, uncheck launching KakaoTalk, then finish the wizard.'
-    wine "$installer"
+    if ! kakao_exe=$(find_kakaotalk_exe 2>/dev/null); then
+        installer=$download_dir/KakaoTalk_Setup.exe
+        curl --fail --location --retry 3 --output "$installer" \
+            https://lk.kakaocdn.net/talkpc/talk/win32/x64/KakaoTalk_Setup.exe
+        echo '<dev-choking> Installing KakaoTalk.'
+        wine "$installer" /S
+        kakao_exe=$(find_kakaotalk_exe)
+    fi
 
-    # Cancelling the wizard can return success, so verify the installed application.
-    kakao_exe=$(find_kakaotalk_exe)
     install_kakaotalk_launchers "$kakao_exe"
 
-    echo '<dev-choking> Installed Wine and KakaoTalk.'
-    printf 'Launch KakaoTalk with: WINEARCH=win64 WINEPREFIX=%q wine %q\n' "$WINEPREFIX" "$kakao_exe"
+    echo '<dev-choking> KakaoTalk is ready in the application menu.'
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
