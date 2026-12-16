@@ -37,14 +37,6 @@ function Get-EssentialApps {
         UserPath = 'Google\Chrome\Application\chrome.exe'
         VersionedMachineDirectory = $null
     }
-    [pscustomobject]@{
-        Id = 'Google.GoogleDrive'
-        DisplayNamePattern = '^Google Drive(?: for desktop)?$'
-        Executable = 'GoogleDriveFS.exe'
-        MachinePath = 'Google\Drive File Stream\GoogleDriveFS.exe'
-        UserPath = 'Google\Drive File Stream\GoogleDriveFS.exe'
-        VersionedMachineDirectory = 'Google\Drive File Stream'
-    }
 }
 
 function Get-LocalAppEvidence {
@@ -166,8 +158,7 @@ function Install-EssentialApp {
 function Install-EssentialApps {
     Set-GitIdentity
     foreach ($app in (Get-EssentialApps)) { Install-EssentialApp $app }
-    Write-Host '[dev-choking] VS Code, Chrome, and Google Drive for desktop are installed.'
-    Write-Host '[dev-choking] Open Google Drive and sign in to configure synchronization.'
+    Write-Host '[dev-choking] VS Code and Chrome are installed.'
     Write-Host '[dev-choking] Windows 11: In Default apps, select Google Chrome, then click Set default.'
     Write-Host '[dev-choking] Windows 10: In Default apps, click Web browser, then choose Google Chrome.'
     Start-Process 'ms-settings:defaultapps'

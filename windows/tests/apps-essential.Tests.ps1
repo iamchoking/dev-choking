@@ -5,6 +5,7 @@ $setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/apps-essent
 . $setupScript
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/apps-optional.ps1')
 $apps = @(Get-EssentialApps) + @(Get-OptionalApps)
+$driveApp = $apps | Where-Object { $_.Id -eq 'Google.GoogleDrive' }
 
 function Assert-Condition {
     param([bool]$Condition, [string]$Message)
@@ -47,7 +48,7 @@ function Assert-Condition {
         foreach ($case in @(
             @{App = $apps[0]; Name = 'Microsoft Visual Studio Code (User)'},
             @{App = $apps[1]; Name = 'Google Chrome'},
-            @{App = $apps[2]; Name = 'Google Drive'}
+            @{App = $driveApp; Name = 'Google Drive'}
         )) {
             $script:displayName = $case.Name
             $evidence = Get-LocalAppEvidence $case.App
@@ -72,7 +73,7 @@ function Assert-Condition {
 
     $script:registryPath = Join-Path $env:ProgramFiles 'Google\Drive File Stream'
     $script:executablePath = Join-Path $script:registryPath '132.0.0.0\GoogleDriveFS.exe'
-    Assert-Condition ((Get-LocalAppEvidence $apps[2]) -like 'executable:*') 'Missed versioned Google Drive executable'
+    Assert-Condition ((Get-LocalAppEvidence $driveApp) -like 'executable:*') 'Missed versioned Google Drive executable'
     Write-Host 'PASS: machine/user registry views, Chrome executable paths, custom paths, versioned Drive, and Chrome Beta exclusion.'
 }
 
@@ -130,6 +131,8 @@ function Assert-Condition {
 
 Assert-Condition (-not (@(Get-EssentialApps).Id -contains 'OpenAI.Codex')) 'Codex must be optional.'
 Assert-Condition (@(Get-OptionalApps).Id -contains 'OpenAI.Codex') 'Optional apps must include Codex.'
+Assert-Condition (-not (@(Get-EssentialApps).Id -contains 'Google.GoogleDrive')) 'Google Drive must be optional.'
+Assert-Condition (@(Get-OptionalApps).Id -contains 'Google.GoogleDrive') 'Optional apps must include Google Drive.'
 
 & {
     . $setupScript

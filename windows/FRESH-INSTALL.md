@@ -58,10 +58,9 @@ From Command Prompt, run:
 apps-essential_amd64.cmd
 ```
 
-The script installs the x64 versions of VS Code, Google Chrome, and **Google Drive
-for desktop** (`Google.GoogleDrive`), skipping each app when already installed.
-Chrome uses Google's official stable x64 MSI; VS Code and Google Drive use `winget`.
-Open Google Drive afterward and sign in to configure synchronization.
+The script installs the x64 versions of VS Code and Google Chrome, skipping each
+app when already installed. Chrome uses Google's official stable x64 MSI;
+VS Code uses `winget`.
 
 It also sets Git's global commit identity to `iamchoking`
 (`iamchoking247@gmail.com`), matching `ubuntu/ubuntu-basic.sh`.
@@ -107,9 +106,11 @@ See [Chrome's default-browser instructions](https://support.google.com/chrome/an
 apps-optional.cmd
 ```
 
-This installs Codex CLI (`OpenAI.Codex`), skipping it if already installed.
+This installs Codex CLI (`OpenAI.Codex`) and Google Drive for desktop
+(`Google.GoogleDrive`) through `winget`, skipping each app if already installed.
 It requests administrator privileges when needed and reuses the app installer
 helpers in `scripts`. Open a new terminal and run `codex` to sign in.
+Open Google Drive and sign in to configure synchronization.
 
 ### 4. Apply personal Windows settings
 

@@ -9,11 +9,20 @@ if ($MyInvocation.InvocationName -ne '.') {
 function Get-OptionalApps {
     [pscustomobject]@{ Id = 'OpenAI.Codex'; DisplayNamePattern = '^Codex CLI$'; Executable = 'codex.exe'
         MachinePath = 'WinGet\Links\codex.exe'; UserPath = 'Microsoft\WinGet\Links\codex.exe'; VersionedMachineDirectory = $null }
+    [pscustomobject]@{
+        Id = 'Google.GoogleDrive'
+        DisplayNamePattern = '^Google Drive(?: for desktop)?$'
+        Executable = 'GoogleDriveFS.exe'
+        MachinePath = 'Google\Drive File Stream\GoogleDriveFS.exe'
+        UserPath = 'Google\Drive File Stream\GoogleDriveFS.exe'
+        VersionedMachineDirectory = 'Google\Drive File Stream'
+    }
 }
 
 function Install-OptionalApps {
     foreach ($app in (Get-OptionalApps)) { Install-EssentialApp $app }
     Write-Host '[dev-choking] Codex CLI is installed. Open a new terminal and run codex to sign in.'
+    Write-Host '[dev-choking] Google Drive for desktop is installed. Open Google Drive and sign in to configure synchronization.'
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
