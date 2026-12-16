@@ -97,7 +97,7 @@ function Assert-Condition {
         }
         return [pscustomobject]@{ExitCode = $script:installExit; Output = 'Simulated installer'}
     }
-    foreach ($app in $apps) {
+    foreach ($app in ($apps | Where-Object { $_.Id -ne 'Google.Chrome' })) {
         foreach ($case in @('local-installed', 'winget-installed', 'absent', 'lookup-error', 'install-error')) {
             $script:calls = [System.Collections.Generic.List[string]]::new()
             $script:menuCalls = 0
@@ -133,26 +133,55 @@ Assert-Condition (@(Get-OptionalApps).Id -contains 'OpenAI.Codex') 'Optional app
 
 & {
     . $setupScript
-    function Get-LocalAppEvidence { param($App) return $null }
-    function Invoke-AppWinget {
-        param([string[]]$Arguments, [switch]$ShowOutput)
-        $script:calls.Add($Arguments[0])
-        if ($Arguments[0] -eq 'list') { return [pscustomobject]@{ExitCode = -1978335212; Output = ''} }
-        if ($Arguments[0] -eq 'source') { return [pscustomobject]@{ExitCode = $script:refreshExit; Output = ''} }
-        $script:attempts++
-        $exit = if ($script:attempts -eq 1 -or $script:secondMismatch) { -1978335215 } else { 0 }
-        return [pscustomobject]@{ExitCode = $exit; Output = ''}
+    function Get-LocalAppEvidence { param($App) return $script:evidence }
+    function Invoke-AppWinget { throw 'Chrome must not use WinGet.' }
+    function Install-GoogleChrome { param($App) $script:chromeCalls++ }
+    foreach ($installed in @($true, $false)) {
+        $script:evidence = if ($installed) { 'Existing Chrome' } else { $null }
+        $script:chromeCalls = 0
+        Install-EssentialApp $apps[1] *> $null
+        Assert-Condition ($script:chromeCalls -eq [int](-not $installed)) 'Chrome should install directly only when missing.'
     }
-    foreach ($case in @('success', 'still-mismatched', 'refresh-failed')) {
-        $script:calls = [System.Collections.Generic.List[string]]::new()
-        $script:attempts = 0
-        $script:secondMismatch = $case -eq 'still-mismatched'
-        $script:refreshExit = if ($case -eq 'refresh-failed') { 1 } else { 0 }
+    Write-Host 'PASS: Chrome skips existing installations and never uses WinGet.'
+}
+
+& {
+    . $setupScript
+    function Invoke-WebRequest {
+        param([switch]$UseBasicParsing, $Uri, $OutFile, $ErrorAction)
+        Assert-Condition ($Uri -ceq 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi') 'Download must use Google.'
+        $script:installerPath = $OutFile
+        if ($case -eq 'download-error') { throw 'Simulated download failure' }
+        [IO.File]::WriteAllBytes($OutFile, [byte[]]@(0))
+    }
+    function Get-AuthenticodeSignature {
+        param($LiteralPath)
+        $certificate = [pscustomobject]@{Publisher = $(if ($case -eq 'wrong-publisher') { 'Someone Else' } else { 'Google LLC' })}
+        $certificate | Add-Member ScriptMethod GetNameInfo { param($Type, $Issuer) return $this.Publisher }
+        return [pscustomobject]@{
+            Status = $(if ($case -eq 'invalid-signature') { 'HashMismatch' } else { 'Valid' })
+            SignerCertificate = $(if ($case -eq 'unsigned') { $null } else { $certificate })
+        }
+    }
+    function Start-Process {
+        param($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru, $ErrorAction)
+        $script:launches++
+        Assert-Condition ($FilePath -like '*\msiexec.exe' -and $ArgumentList -contains '/qn' -and
+            $ArgumentList -contains '/norestart' -and $ArgumentList -contains '/L*v' -and
+            $ArgumentList -contains ('"' + $script:installerPath + '"') -and $Wait -and $PassThru -and $WindowStyle -eq 'Hidden') 'Wrong MSI launch.'
+        return [pscustomobject]@{ExitCode = $(if ($case -eq 'install-error') { 1603 } elseif ($case -eq 'restart-required') { 3010 } else { 0 })}
+    }
+    function Get-LocalAppEvidence { param($App) if ($case -ne 'not-detected') { return 'Installed Chrome' } }
+    foreach ($case in @('success', 'restart-required', 'invalid-signature', 'wrong-publisher', 'unsigned', 'download-error', 'install-error', 'not-detected')) {
+        $script:launches = 0
+        $script:installerPath = $null
         $failure = $null
-        try { Install-EssentialApp $apps[1] *> $null } catch { $failure = $_ }
-        Assert-Condition (($null -ne $failure) -eq ($case -ne 'success')) "Wrong hash retry result: $case"
-        Assert-Condition ($script:attempts -eq $(if ($case -eq 'refresh-failed') { 1 } else { 2 })) "Wrong installer retry count: $case"
-        if ($case -eq 'still-mismatched') { Assert-Condition ($failure.Exception.Message -match 'google.com/chrome') 'Missing official fallback.' }
+        try { Install-GoogleChrome -App $apps[1] *> $null } catch { $failure = $_ }
+        Assert-Condition (($null -ne $failure) -eq ($case -notin @('success', 'restart-required'))) "Wrong Chrome outcome: $case"
+        $expectedLaunches = [int]($case -in @('success', 'restart-required', 'install-error', 'not-detected'))
+        Assert-Condition ($script:launches -eq $expectedLaunches) "Unverified installer ran: $case"
+        Assert-Condition (-not (Test-Path -LiteralPath $script:installerPath)) 'Temporary MSI must be removed.'
+        if ($case -in @('install-error', 'not-detected')) { Assert-Condition ($failure.Exception.Message -match 'Installer log:') 'Missing installer log path.' }
     }
-    Write-Host 'PASS: Chrome hash mismatch refreshes the source and retries once, with failures reported.'
+    Write-Host 'PASS: Google signature verification, MSI success/restart/failure, detection, and cleanup.'
 }

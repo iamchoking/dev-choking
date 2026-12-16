@@ -59,15 +59,16 @@ apps-essential_amd64.cmd
 ```
 
 The script installs the x64 versions of VS Code, Google Chrome, and **Google Drive
-for desktop** (`Google.GoogleDrive`) using `winget`, skipping each app when already
-installed. Open Google Drive afterward and sign in to configure synchronization.
+for desktop** (`Google.GoogleDrive`), skipping each app when already installed.
+Chrome uses Google's official stable x64 MSI; VS Code and Google Drive use `winget`.
+Open Google Drive afterward and sign in to configure synchronization.
 
 It also sets Git's global commit identity to `iamchoking`
 (`iamchoking247@gmail.com`), matching `ubuntu/ubuntu-basic.sh`.
 
 Keep the `scripts` folder alongside `apps-essential_amd64.cmd`. Before
 downloading an app, the helper checks Windows installation records,
-registered and standard executable paths, and finally WinGet. This covers standard
+registered and standard executable paths, and finally WinGet for apps other than Chrome. This covers standard
 installations made through Chocolatey or downloaded installers, including current-user apps.
 Existing apps are skipped without upgrading them.
 WinGet lookup errors stop setup instead of being mistaken for a missing app.
@@ -88,10 +89,10 @@ for troubleshooting. Installer exit
 code 1 means setup failed to initialize; an already-running VS Code updater can
 cause this. Close VS Code, allow the update to finish, then retry.
 
-If Chrome's installer hash does not match, the script refreshes the WinGet source
-and retries once with hash verification enabled. If it still fails, try again after
-the WinGet package is updated, or install Chrome from [Google](https://www.google.com/chrome/)
-and rerun the script.
+Chrome downloads directly from [Google](https://chromeenterprise.google/download/),
+verifies the installer's Google digital signature, then installs silently for all
+users without restarting. It does not use WinGet's Chrome manifest or hash.
+If installation fails, the error includes the MSI log path in `%TEMP%`.
 
 After installation, it opens **Settings > Apps > Default apps**:
 
