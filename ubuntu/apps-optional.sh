@@ -5,7 +5,7 @@ usage() {
     cat <<'EOF'
 Usage: bash apps-optional.sh [--repair-korean | --create-launcher]
 
-Install Codex CLI, WineHQ Stable, and KakaoTalk on Ubuntu 22.04/24.04 LTS (amd64).
+Install Codex CLI, thefuck, WineHQ Stable, and KakaoTalk on Ubuntu 22.04/24.04 LTS (amd64).
 On GNOME, set up Korean input and the Super+Shift+S Flameshot shortcut.
 Run as your normal user from a desktop terminal.
 
@@ -16,6 +16,7 @@ EOF
 
 main() {
     local script_dir desktop=${XDG_CURRENT_DESKTOP:-} status=0
+    local -a thefuck_packages=(thefuck)
     script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
     case $#:${1:-} in
@@ -45,6 +46,15 @@ main() {
         echo '<dev-choking> Codex CLI is ready. Sign in on first launch.'
     else
         echo '<dev-choking> Codex CLI setup failed.' >&2
+        status=1
+    fi
+
+    # Ubuntu 24.04's package still imports distutils and imp, removed in Python 3.12.
+    if [[ $VERSION_ID == 24.04 ]]; then
+        thefuck_packages+=(python3-setuptools python3-zombie-imp)
+    fi
+    if ! sudo apt-get install -y "${thefuck_packages[@]}"; then
+        echo '<dev-choking> thefuck setup failed.' >&2
         status=1
     fi
 

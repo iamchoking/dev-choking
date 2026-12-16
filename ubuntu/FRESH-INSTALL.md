@@ -45,6 +45,8 @@ bash apps-optional.sh
 ```
 
 - Installs Codex CLI.
+- Installs `thefuck` through APT. With the Bash aliases loaded, type `fuck`
+  after a failed command to run the first suggested correction without a prompt.
 - Installs WineHQ and KakaoTalk through [`scripts/kakaotalk.sh`](scripts/kakaotalk.sh).
   The script sets Korean fonts and adds KakaoTalk to the app menu and desktop.
 - Sets up Korean input on GNOME through [`scripts/korean-input.sh`](scripts/korean-input.sh).
