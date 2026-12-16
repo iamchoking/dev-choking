@@ -1,7 +1,7 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\settings-word.Tests.ps1
 # Mocks Word COM close/quit signatures; does not open Word or change settings.
 $ErrorActionPreference = 'Stop'
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'settings.ps1'
+$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/settings.ps1'
 . $setupScript
 
 function Assert-Condition {

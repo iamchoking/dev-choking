@@ -14,7 +14,7 @@ function Install-Windows11EnglishDisplayLanguage {
 }
 
 function Set-Windows11SystemUiLanguage {
-    Set-SystemPreferredUILanguage 'en-US'
+    if ((Get-SystemPreferredUILanguage) -ne 'en-US') { Set-SystemPreferredUILanguage 'en-US' }
 }
 
 function Set-Windows11TaskbarAlignment {
@@ -46,16 +46,25 @@ namespace DevChoking {
 function Set-Windows11PowerPreferences {
     Initialize-Windows11PowerApi
     # The Balanced base plan allows Windows to apply the AC/DC power modes.
-    & powercfg.exe /setactive SCHEME_BALANCED
-    if ($LASTEXITCODE -ne 0) { throw "powercfg failed with exit code $LASTEXITCODE." }
+    Set-ActivePowerPlan 'SCHEME_BALANCED' '381b4222-f694-41f0-9685-ff5bb260df2e'
     $performance = [guid]'ded574b5-45a0-4f42-8737-46345c09c238'
     $efficiency = [guid]'961cc777-2547-4f9d-8174-7d86181b8a7a'
-    $result = [DevChoking.PowerModes]::PowerSetUserConfiguredACPowerMode([ref]$performance)
-    if ($result -ne 0) { throw "Setting AC power mode failed with Windows error $result." }
+    $current = [guid]::Empty
+    $result = [DevChoking.PowerModes]::PowerGetUserConfiguredACPowerMode([ref]$current)
+    if ($result -ne 0) { throw "Reading AC power mode failed with Windows error $result." }
+    if ($current -ne $performance) {
+        $result = [DevChoking.PowerModes]::PowerSetUserConfiguredACPowerMode([ref]$performance)
+        if ($result -ne 0) { throw "Setting AC power mode failed with Windows error $result." }
+    }
     Write-Host '[dev-choking] Plugged in: Best performance.'
     if (@(Get-CimInstance -ClassName Win32_Battery).Count -gt 0) {
-        $result = [DevChoking.PowerModes]::PowerSetUserConfiguredDCPowerMode([ref]$efficiency)
-        if ($result -ne 0) { throw "Setting battery power mode failed with Windows error $result." }
+        $current = [guid]::Empty
+        $result = [DevChoking.PowerModes]::PowerGetUserConfiguredDCPowerMode([ref]$current)
+        if ($result -ne 0) { throw "Reading battery power mode failed with Windows error $result." }
+        if ($current -ne $efficiency) {
+            $result = [DevChoking.PowerModes]::PowerSetUserConfiguredDCPowerMode([ref]$efficiency)
+            if ($result -ne 0) { throw "Setting battery power mode failed with Windows error $result." }
+        }
         Write-Host '[dev-choking] On battery: Best power efficiency.'
     } else {
         Write-Host '[dev-choking] No battery detected; skipped the battery power mode.'

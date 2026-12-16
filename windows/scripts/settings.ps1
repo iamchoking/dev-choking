@@ -1,6 +1,11 @@
-# Run through settings.cmd from an administrator CMD in your own Windows account.
+# Run through settings.cmd in your own Windows account.
 # Dot-source this file to load functions without applying settings.
 param([string]$EnglishLanguagePack)
+
+if ($MyInvocation.InvocationName -ne '.') {
+    . (Join-Path $PSScriptRoot 'elevate.ps1')
+    Request-SetupElevation -ScriptPath $PSCommandPath -Parameters $PSBoundParameters
+}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -10,10 +15,42 @@ $ErrorActionPreference = 'Stop'
 
 function Set-RegistryValue {
     param([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord')
+    if (Test-Path -LiteralPath $Path) {
+        $key = Get-Item -LiteralPath $Path
+        if (($key.GetValueNames() -contains $Name) -and
+            $key.GetValueKind($Name).ToString() -eq $Type -and
+            $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -ceq $Value) {
+            Write-Host "[dev-choking] $Name is already configured; skipping."
+            return
+        }
+    }
     if (-not (Test-Path -LiteralPath $Path)) {
         New-Item -Path $Path -Force | Out-Null
     }
     New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
+}
+
+function Set-CmdAliases {
+    $aliasPath = Join-Path $PSScriptRoot 'aliases.cmd'
+    if (-not (Test-Path -LiteralPath $aliasPath -PathType Leaf)) {
+        throw "Command Prompt alias script not found: $aliasPath"
+    }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Command Processor')
+    try {
+        $existing = $key.GetValue('AutoRun', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $loader = 'call "{0}"' -f $aliasPath
+        if ($null -ne $existing -and $existing -isnot [string]) {
+            throw 'The existing Command Prompt AutoRun value is not a string.'
+        }
+        if ([string]::IsNullOrEmpty($existing) -or $existing.IndexOf($loader, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            $value = if ([string]::IsNullOrWhiteSpace($existing)) { $loader } else { "$existing & $loader" }
+            $kind = if ($key.GetValueNames() -contains 'AutoRun') { $key.GetValueKind('AutoRun') } else { [Microsoft.Win32.RegistryValueKind]::String }
+            $key.SetValue('AutoRun', $value, $kind)
+        }
+    } finally {
+        $key.Dispose()
+    }
+    Write-Host '[dev-choking] Command Prompt aliases will be available in new CMD windows.'
 }
 
 function Assert-Prerequisites {
@@ -132,14 +169,38 @@ function Set-PowerPreferences {
 
 function Set-PluggedInSleepTimeout {
     Write-Host '[dev-choking] Setting plugged-in automatic sleep to Never...'
+    if (Test-AcPowerTimeoutZero 'SUB_SLEEP' 'STANDBYIDLE') { Write-Host '[dev-choking] Sleep timeout is already Never; skipping.'; return }
     & powercfg.exe /change standby-timeout-ac 0
     if ($LASTEXITCODE -ne 0) { throw "Setting plugged-in sleep to Never failed with exit code $LASTEXITCODE." }
 }
 
 function Set-PluggedInScreenTimeout {
     Write-Host '[dev-choking] Setting plugged-in screen timeout to Never...'
+    if (Test-AcPowerTimeoutZero 'SUB_VIDEO' 'VIDEOIDLE') { Write-Host '[dev-choking] Screen timeout is already Never; skipping.'; return }
     & powercfg.exe /change monitor-timeout-ac 0
     if ($LASTEXITCODE -ne 0) { throw "Setting plugged-in screen timeout to Never failed with exit code $LASTEXITCODE." }
+}
+
+function Set-ActivePowerPlan {
+    param([string]$Alias, [guid]$PlanId)
+    $output = @(& powercfg.exe /getactivescheme)
+    if ($LASTEXITCODE -ne 0) { throw "Could not read the active power plan (exit $LASTEXITCODE)." }
+    if (($output -join ' ') -match [regex]::Escape($PlanId.ToString())) {
+        Write-Host '[dev-choking] Power plan is already configured; skipping.'
+        return
+    }
+    & powercfg.exe /setactive $Alias
+    if ($LASTEXITCODE -ne 0) { throw "Selecting power plan $Alias failed with exit code $LASTEXITCODE." }
+}
+
+function Test-AcPowerTimeoutZero {
+    param([string]$Subgroup, [string]$Setting)
+    $lines = @(& powercfg.exe /query SCHEME_CURRENT $Subgroup $Setting)
+    if ($LASTEXITCODE -ne 0) { throw "Could not read the current power timeout (exit $LASTEXITCODE)." }
+    # AC precedes DC in powercfg output; the hexadecimal index is locale-independent.
+    $indices = @($lines | Where-Object { $_ -match ':\s*0x[0-9a-fA-F]+\s*$' })
+    if ($indices.Count -lt 2) { throw 'Could not parse the current AC power timeout.' }
+    return $indices[$indices.Count - 2] -match ':\s*0x0+\s*$'
 }
 
 function Set-UserLocaleFormat {
@@ -158,11 +219,35 @@ namespace DevChoking {
             string lParam, uint flags, uint timeout, out UIntPtr result);
     }
 }
+
 '@
     }
     if (-not [DevChoking.RegionalFormats]::SetLocaleInfo(0x0400, $LocaleType, $Value)) {
         throw "Setting locale format $LocaleType failed with Windows error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())."
     }
+}
+
+function Get-UserLocaleFormat {
+    param([uint32]$LocaleType)
+    # Read through Windows' locale API, not just the possibly stale registry.
+    if (-not ('DevChoking.LocaleReader' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+namespace DevChoking {
+    public static class LocaleReader {
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        public static extern int GetLocaleInfo(uint locale, uint type, StringBuilder data, int size);
+    }
+}
+'@
+    }
+    $buffer = New-Object System.Text.StringBuilder 256
+    if ([DevChoking.LocaleReader]::GetLocaleInfo(0x0400, $LocaleType, $buffer, $buffer.Capacity) -eq 0) {
+        throw "Reading locale format $LocaleType failed with Windows error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())."
+    }
+    return $buffer.ToString()
 }
 
 function Update-RegionalFormatNotification {
@@ -175,13 +260,15 @@ function Set-RegionalFormats {
     # SetLocaleInfo updates Windows' locale cache as well as the registry;
     # direct registry edits alone can leave Explorer showing the old format.
     # https://learn.microsoft.com/windows/win32/api/winnls/nf-winnls-setlocaleinfow
-    Set-UserLocaleFormat 0x1f 'yyyy-MM-dd' # LOCALE_SSHORTDATE
-    Set-UserLocaleFormat 0x20 'yyyy-MM-dd' # LOCALE_SLONGDATE
-    Set-UserLocaleFormat 0x79 'HH:mm'      # LOCALE_SSHORTTIME
-    Set-UserLocaleFormat 0x1003 'HH:mm:ss' # LOCALE_STIMEFORMAT
-    Set-UserLocaleFormat 0x0d '0'         # LOCALE_IMEASURE: metric
-    Set-UserLocaleFormat 0x100a '9'       # LOCALE_IPAPERSIZE: A4
-    Update-RegionalFormatNotification
+    $changed = $false
+    foreach ($format in @(@(0x1f, 'yyyy-MM-dd'), @(0x20, 'yyyy-MM-dd'), @(0x79, 'HH:mm'), @(0x1003, 'HH:mm:ss'), @(0x0d, '0'), @(0x100a, '9'))) {
+        if ((Get-UserLocaleFormat $format[0]) -cne $format[1]) {
+            Set-UserLocaleFormat $format[0] $format[1]
+            $changed = $true
+        }
+    }
+    if ($changed) { Update-RegionalFormatNotification }
+    else { Write-Host '[dev-choking] Regional formats are already configured; skipping.' }
 }
 
 function Install-LanguageCapability {
@@ -283,15 +370,26 @@ function Set-LanguageAndRegion {
     Install-LanguageCapability 'Language.Fonts.Kore~~~und-KORE~0.0.1.0'
 
     if ($script:isWindows11) { Set-Windows11SystemUiLanguage }
-    Set-WinUILanguageOverride 'en-US'
-    Set-WinSystemLocale 'en-US'
+    $uiLanguage = Get-WinUILanguageOverride
+    $uiChanged = $null -eq $uiLanguage -or $uiLanguage.Name -ne 'en-US'
+    if ($uiChanged) { Set-WinUILanguageOverride 'en-US' }
+    if ((Get-WinSystemLocale).Name -ne 'en-US') { Set-WinSystemLocale 'en-US' }
     $languages = New-DesiredLanguageList
     $koreanTip = $languages[1].InputMethodTips[0]
     $script:koreanTip = $koreanTip
-    Set-WinUserLanguageList -LanguageList $languages -Force
-    Set-WinDefaultInputMethodOverride -InputTip $koreanTip
+    $currentLanguages = @(Get-WinUserLanguageList)
+    $currentTips = @(Get-EnabledInputTips)
+    if ($currentLanguages.Count -ne 2 -or $currentLanguages[0].LanguageTag -ne 'en-US' -or
+        $currentLanguages[1].LanguageTag -ne 'ko-KR' -or $currentTips.Count -ne 1 -or $currentTips[0] -ne $koreanTip) {
+        Set-WinUserLanguageList -LanguageList $languages -Force
+    } else { Write-Host '[dev-choking] Preferred languages and keyboard are already configured; skipping.' }
+    $defaultInput = Get-WinDefaultInputMethodOverride
+    if ($null -eq $defaultInput -or $defaultInput.InputMethodTip -ne $koreanTip) {
+        Set-WinDefaultInputMethodOverride -InputTip $koreanTip
+    }
     # Use one input method across windows instead of remembering one per app.
-    Set-WinLanguageBarOption
+    $languageBar = Get-WinLanguageBarOption
+    if ($languageBar.IsLegacyLanguageBar -or $languageBar.IsLegacySwitchingMode) { Set-WinLanguageBarOption }
     foreach ($name in @('Hotkey', 'Language Hotkey', 'Layout Hotkey')) {
         Set-RegistryValue 'HKCU:\Keyboard Layout\Toggle' $name '3' 'String'
     }
@@ -305,7 +403,7 @@ function Set-LanguageAndRegion {
 
     # Set culture after the language list, then custom formats after culture.
     # English (UK) supplies metric/A4 defaults even to apps that ignore overrides.
-    Set-Culture 'en-GB'
+    if ((Get-Culture).Name -ne 'en-GB') { Set-Culture 'en-GB' }
     Set-RegionalFormats
 
     # Setting preferred languages can synthesize the English keyboard even when
@@ -316,7 +414,7 @@ function Set-LanguageAndRegion {
     # Copying international defaults can normalize custom formats; reapply last.
     Set-RegionalFormats
     Assert-KoreanOnlyInputProfiles -KoreanTip $koreanTip
-    Update-WindowsSearchLanguage
+    if ($uiChanged) { Update-WindowsSearchLanguage }
     Write-Host '[dev-choking] English UI; Korean IME only; yyyy-MM-dd; 24-hour time; metric; A4.'
 }
 
@@ -338,6 +436,11 @@ function Set-PrinterQueuePaper {
         Where-Object { $_.PageMediaSizeName -eq [System.Printing.PageMediaSizeName]::ISOA4 })
     if ($a4Sizes.Count -eq 0) { throw 'The printer driver does not advertise A4 support.' }
     $baseTicket = $Queue.UserPrintTicket
+    if ($null -ne $baseTicket -and $null -ne $baseTicket.PageMediaSize -and
+        $baseTicket.PageMediaSize.PageMediaSizeName -eq [System.Printing.PageMediaSizeName]::ISOA4) {
+        Write-Host "[dev-choking] $($Queue.Name) already uses A4; skipping."
+        return
+    }
     if ($null -eq $baseTicket) { $baseTicket = $Queue.DefaultPrintTicket }
     if ($null -eq $baseTicket) { $baseTicket = New-Object System.Printing.PrintTicket }
     $delta = New-Object System.Printing.PrintTicket
@@ -421,16 +524,18 @@ function Set-WordDefaults {
         $word.DisplayAlerts = 0
         $word.AutomationSecurity = 3
         $options = $word.Options
-        $options.MeasurementUnit = 1 # wdCentimeters
+        if ($options.MeasurementUnit -ne 1) { $options.MeasurementUnit = 1 } # wdCentimeters
         $normal = $word.NormalTemplate
         $backup = $normal.FullName + '.before-dev-choking'
-        if ((Test-Path -LiteralPath $normal.FullName) -and -not (Test-Path -LiteralPath $backup)) {
-            Copy-Item -LiteralPath $normal.FullName -Destination $backup
-        }
         $document = $normal.OpenAsDocument()
         $pageSetup = $document.PageSetup
-        $pageSetup.PaperSize = 7 # wdPaperA4 (different from Windows' DMPAPER_A4).
-        $document.Save()
+        if ($pageSetup.PaperSize -ne 7) {
+            if ((Test-Path -LiteralPath $normal.FullName) -and -not (Test-Path -LiteralPath $backup)) {
+                Copy-Item -LiteralPath $normal.FullName -Destination $backup
+            }
+            $pageSetup.PaperSize = 7 # wdPaperA4
+            $document.Save()
+        }
         Write-Host '[dev-choking] New Word documents using Normal.dotm will use A4; measurements use centimeters.'
     } catch {
         Write-Warning "Word defaults could not be fully configured: $($_.Exception.Message)"
@@ -474,6 +579,17 @@ function New-ShutUp10Shortcut {
     $shortcut = $null
     try {
         $shortcut = $shell.CreateShortcut($shortcutPath)
+        if (Test-Path -LiteralPath $shortcutPath -PathType Leaf) {
+            $existingBytes = [IO.File]::ReadAllBytes($shortcutPath)
+            if ($existingBytes.Length -ge 24 -and
+                ([BitConverter]::ToUInt32($existingBytes, 0x14) -band 0x2000) -ne 0 -and
+                $shortcut.TargetPath -eq $Executable -and
+                $shortcut.WorkingDirectory -eq (Split-Path -Parent $Executable) -and
+                $shortcut.IconLocation -eq "$Executable,0" -and
+                $shortcut.Description -eq 'Adjust Windows privacy settings as administrator.') {
+                return $shortcutPath
+            }
+        }
         $shortcut.TargetPath = $Executable
         $shortcut.WorkingDirectory = Split-Path -Parent $Executable
         $shortcut.IconLocation = "$Executable,0"
@@ -495,11 +611,15 @@ function New-ShutUp10Shortcut {
 
 function Open-ShutUp10 {
     # The current WinGet package is named O&O ShutUp10 (formerly ShutUp10++).
-    Write-Host '[dev-choking] Installing O&O ShutUp10...'
+    Write-Host '[dev-choking] Checking O&O ShutUp10...'
     & winget.exe list --id OO-Software.ShutUp10 --exact --source winget --accept-source-agreements --disable-interactivity
-    if ($LASTEXITCODE -ne 0) {
+    if ($LASTEXITCODE -eq -1978335212) {
         & winget.exe install --id OO-Software.ShutUp10 --exact --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity
         if ($LASTEXITCODE -ne 0) { throw "O&O ShutUp10 installation failed with exit code $LASTEXITCODE." }
+    } elseif ($LASTEXITCODE -ne 0) {
+        throw "Could not check O&O ShutUp10 (WinGet exit $LASTEXITCODE)."
+    } else {
+        Write-Host '[dev-choking] O&O ShutUp10 is already installed; skipping download.'
     }
     # Check WinGet's links directly: this process may still have the old PATH.
     $candidates = @(foreach ($root in @("$env:LOCALAPPDATA\Microsoft\WinGet\Links", "$env:ProgramFiles\WinGet\Links")) {
@@ -523,6 +643,7 @@ function Invoke-Settings {
     $script:manualSteps = New-Object 'System.Collections.Generic.List[string]'
     Write-Host '[dev-choking] Checking Windows setup prerequisites...'
     Assert-Prerequisites
+    Set-CmdAliases
     # Disable AC sleep/display timeouts before downloads or Windows servicing.
     Set-PowerPreferences
     Disable-FastStartup

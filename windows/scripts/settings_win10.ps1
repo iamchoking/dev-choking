@@ -2,7 +2,10 @@
 
 function Install-Windows10EnglishDisplayLanguage {
     param([string]$PackagePath)
-    if (Test-EnglishDisplayLanguage) { return }
+    if (Test-EnglishDisplayLanguage) {
+        Write-Host '[dev-choking] English display-language pack is already installed; skipping download.'
+        return
+    }
     if ($PackagePath) {
         $package = Get-Item -LiteralPath $PackagePath -ErrorAction Stop
         if ($package.PSIsContainer -or $package.Extension -ne '.cab') {
@@ -53,6 +56,10 @@ function Get-Windows10PowerSource {
 function Set-Windows10ActivePowerMode {
     param([guid]$Mode)
     Initialize-Windows10PowerApi
+    $actual = [guid]::Empty
+    $result = [DevChoking.Windows10Power]::PowerGetActualOverlayScheme([ref]$actual)
+    if ($result -ne 0) { throw "Reading the Windows 10 power slider failed with Windows error $result." }
+    if ($actual -eq $Mode) { Write-Host '[dev-choking] Power slider is already configured; skipping.'; return }
     $result = [DevChoking.Windows10Power]::PowerSetActiveOverlayScheme($Mode)
     if ($result -ne 0) { throw "Setting the Windows 10 power slider failed with Windows error $result." }
     $actual = [guid]::Empty
@@ -64,13 +71,11 @@ function Set-Windows10PowerPreferences {
     $hasBattery = @(Get-CimInstance -ClassName Win32_Battery).Count -gt 0
     if (-not $hasBattery) {
         # Most Windows 10 desktops do not expose the battery power slider.
-        & powercfg.exe /setactive SCHEME_MIN
-        if ($LASTEXITCODE -ne 0) { throw "Selecting High performance failed with exit code $LASTEXITCODE." }
+        Set-ActivePowerPlan 'SCHEME_MIN' '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
         Write-Host '[dev-choking] No battery: High performance power plan.'
         return
     }
-    & powercfg.exe /setactive SCHEME_BALANCED
-    if ($LASTEXITCODE -ne 0) { throw "Selecting Balanced failed with exit code $LASTEXITCODE." }
+    Set-ActivePowerPlan 'SCHEME_BALANCED' '381b4222-f694-41f0-9685-ff5bb260df2e'
     $performance = 'ded574b5-45a0-4f42-8737-46345c09c238'
     $efficiency = '961cc777-2547-4f9d-8174-7d86181b8a7a'
     $powerSource = Get-Windows10PowerSource

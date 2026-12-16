@@ -1,4 +1,8 @@
 # Run apps-essential_amd64.cmd. Dot-source this file to inspect/test functions.
+if ($MyInvocation.InvocationName -ne '.') {
+    . (Join-Path $PSScriptRoot 'elevate.ps1')
+    Request-SetupElevation -ScriptPath $PSCommandPath -Parameters @{}
+}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'vscode-context-menu.ps1')

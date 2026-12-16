@@ -1,7 +1,7 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\settings-win10-copy.Tests.ps1
 # Mocks intl.cpl imports; does not change this computer's settings.
 $ErrorActionPreference = 'Stop'
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'settings.ps1'
+$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/settings.ps1'
 
 function Assert-Condition {
     param([bool]$Condition, [string]$Message)

@@ -27,6 +27,7 @@ function Set-VSCodeContextMenu {
     }
     # Windows 11's installer can register only the modern menu. Register the
     # classic menu too, including the folder background and drive menus.
+    $changed = $false
     foreach ($entry in @(
         @{Class = 'Directory'; Argument = '%V'},
         @{Class = 'Directory\Background'; Argument = '%V'},
@@ -34,6 +35,19 @@ function Set-VSCodeContextMenu {
         @{Class = '*'; Argument = '%1'}
     )) {
         $relativePath = 'Software\Classes\' + $entry.Class + '\shell\VSCode'
+        $existing = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($relativePath)
+        $existingCommand = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($relativePath + '\command')
+        try {
+            $matches = $null -ne $existing -and $null -ne $existingCommand -and
+                $existing.GetValue('') -ceq 'Open with Code' -and
+                $existing.GetValue('Icon') -ceq ('"' + $Executable + '"') -and
+                $existingCommand.GetValue('') -ceq ('"' + $Executable + '" "' + $entry.Argument + '"')
+        } finally {
+            if ($existing) { $existing.Dispose() }
+            if ($existingCommand) { $existingCommand.Dispose() }
+        }
+        if ($matches) { continue }
+        $changed = $true
         $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($relativePath)
         try {
             $key.SetValue('', 'Open with Code', [Microsoft.Win32.RegistryValueKind]::String)
@@ -44,6 +58,7 @@ function Set-VSCodeContextMenu {
             $key.SetValue('', ('"' + $Executable + '" "' + $entry.Argument + '"'), [Microsoft.Win32.RegistryValueKind]::String)
         } finally { $key.Dispose() }
     }
+    if (-not $changed) { Write-Host '[dev-choking] Open with Code entries are already configured; skipping.'; return }
     if (-not ('DevChoking.ShellAssociations' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;

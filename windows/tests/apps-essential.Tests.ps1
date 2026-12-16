@@ -1,7 +1,7 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\apps-essential.Tests.ps1
 # All installation and discovery calls below are mocked; no apps are installed.
 $ErrorActionPreference = 'Stop'
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'apps-essential_amd64.ps1'
+$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/apps-essential_amd64.ps1'
 . $setupScript
 $apps = @(Get-EssentialApps)
 

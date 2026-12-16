@@ -21,10 +21,10 @@ The same commands work on both; `settings.cmd` detects the Windows version.
 
 Run the commands below in Command Prompt (`cmd.exe`).
 
-### 0. Open Command Prompt with administrator privileges
+### 0. Open Command Prompt
 
-Press `Win + R`, type `cmd`, then press `Ctrl + Shift + Enter`.
-Select **Yes** in the User Account Control prompt.
+Press `Win + R`, type `cmd`, then press Enter. The setup scripts request
+administrator privileges when needed; accept the User Account Control prompt.
 
 ### 1. Install Git
 
@@ -39,7 +39,7 @@ Accept any installation prompts. If `winget` is not recognized, install or updat
 from the Microsoft Store, then reopen Command Prompt and retry.
 
 After Git finishes installing, close all Command Prompt and Windows Terminal
-windows, then open a new administrator Command Prompt as in step 0. This loads
+windows, then open a new Command Prompt as in step 0. This loads
 the updated `PATH` so that `git` is available.
 
 ### 2. Clone `dev-choking` (this repo) to your home
@@ -52,7 +52,7 @@ We will operate in this directory (`%USERPROFILE%\dev-choking\windows`) hencefor
 
 ### 3. Install essential apps (amd64/x64)
 
-From the administrator Command Prompt, run:
+From Command Prompt, run:
 
 ```cmd
 apps-essential_amd64.cmd
@@ -66,8 +66,7 @@ installed. Open Google Drive afterward and sign in to configure synchronization.
 It also sets Git's global commit identity to `iamchoking`
 (`iamchoking247@gmail.com`), matching `ubuntu/ubuntu-basic.sh`.
 
-Keep `apps-essential_amd64.cmd`, `apps-essential_amd64.ps1`, and
-`vscode-context-menu.ps1` together. Before
+Keep the `scripts` folder alongside `apps-essential_amd64.cmd`. Before
 downloading Chrome or Google Drive, the helper checks Windows installation records,
 registered and standard executable paths, and finally WinGet. This covers standard
 installations made through Chocolatey or downloaded installers, including current-user apps.
@@ -104,15 +103,19 @@ See [Chrome's default-browser instructions](https://support.google.com/chrome/an
 
 ### 4. Apply personal Windows settings
 
-Run this from an administrator CMD under **your own Windows account**:
+Run this from CMD under **your own Windows account**:
 
 ```cmd
 settings.cmd
 ```
 
-`settings.cmd` launches `settings.ps1`, with version-specific implementations in
-`settings_win10.ps1` and `settings_win11.ps1`, plus `vscode-context-menu.ps1`.
-Keep these files together.
+`settings.cmd` launches the helpers in the adjacent `scripts` folder.
+The setup loads `scripts\aliases.cmd` in new Command Prompt windows for this user;
+`cra` runs `codex resume --all`. Edit that file to add more DOSKEY aliases.
+Command Prompt started with `/d` skips AutoRun and therefore these aliases.
+Setup checks installed language resources and current preferences, and skips
+downloads or changes when they are already correct. It still copies international
+settings to the welcome screen and new users, and opens O&O for manual review.
 Stay online while it downloads the language resources and O&O ShutUp10.
 Immediately after checking prerequisites, it sets the plugged-in sleep and screen
 timeouts to **Never**, before removing OneDrive or installing language resources.

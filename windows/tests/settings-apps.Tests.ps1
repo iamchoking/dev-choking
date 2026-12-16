@@ -1,7 +1,7 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\settings-apps.Tests.ps1
 # Mocks app removal/launch and creates a shortcut in a temporary test directory.
 $ErrorActionPreference = 'Stop'
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'settings.ps1'
+$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/settings.ps1'
 
 function Assert-Condition {
     param([bool]$Condition, [string]$Message)

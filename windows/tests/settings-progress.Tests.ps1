@@ -1,7 +1,7 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\settings-progress.Tests.ps1
 # Uses harmless PowerShell jobs and mocks language installation; no settings change.
 $ErrorActionPreference = 'Stop'
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'settings.ps1'
+$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/settings.ps1'
 . $setupScript
 
 function Assert-Condition {
@@ -22,6 +22,8 @@ foreach ($case in @('ready', 'sleep-error', 'screen-error', 'prerequisite-error'
             if ($case -eq 'prerequisite-error') { throw 'Simulated prerequisite failure' }
             $script:isWindows11 = $windows11
         }
+        function Set-CmdAliases { }
+        function Test-AcPowerTimeoutZero { param($Subgroup, $Setting) return $false }
         function Set-Windows10PowerPreferences { }
         function Set-Windows11PowerPreferences { }
         function Disable-FastStartup { $script:fastStartupDisabled = $true }

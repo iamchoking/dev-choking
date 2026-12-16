@@ -1,7 +1,7 @@
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\settings-input.Tests.ps1
 # Mocks settings and native input changes; does not change this computer's settings.
 $ErrorActionPreference = 'Stop'
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'settings.ps1'
+$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/settings.ps1'
 
 function Assert-Condition {
     param([bool]$Condition, [string]$Message)
@@ -20,6 +20,11 @@ foreach ($case in @('restored-US', 'already-Korean-only', 'native-failure', 'ine
         $script:regional = @{}
         function Install-LanguageCapability { param($Name) }
         function Set-Windows11SystemUiLanguage { }
+        function Get-WinUILanguageOverride { return $null }
+        function Get-WinSystemLocale { return [pscustomobject]@{Name = 'ko-KR'} }
+        function Get-WinDefaultInputMethodOverride { return $null }
+        function Get-WinLanguageBarOption { return [pscustomobject]@{IsLegacyLanguageBar = $true; IsLegacySwitchingMode = $true} }
+        function Get-Culture { return [pscustomobject]@{Name = 'ko-KR'} }
         function Set-WinUILanguageOverride { param($Language) $script:uiLanguage = $Language }
         function Set-WinSystemLocale { param($Language) }
         function Set-WinDefaultInputMethodOverride { param($InputTip) $script:defaultTip = $InputTip }
@@ -30,6 +35,7 @@ foreach ($case in @('restored-US', 'already-Korean-only', 'native-failure', 'ine
             $names = @{0x1f='sShortDate'; 0x20='sLongDate'; 0x79='sShortTime'; 0x1003='sTimeFormat'; 0x0d='iMeasure'; 0x100a='iPaperSize'}
             $script:regional[$names[[int]$LocaleType]] = $Value
         }
+        function Get-UserLocaleFormat { param($LocaleType) return '' }
         function Update-RegionalFormatNotification { }
         function Update-WindowsSearchLanguage { }
         function Set-RegistryValue {
@@ -44,7 +50,10 @@ foreach ($case in @('restored-US', 'already-Korean-only', 'native-failure', 'ine
             if ($case -ne 'already-Korean-only') { $script:languages[0].InputMethodTips.Add('0409:00000409') }
             $script:events.Add('languages')
         }
-        function Get-WinUserLanguageList { return ,$script:languages }
+        function Get-WinUserLanguageList {
+            if (Get-Variable -Name languages -Scope Script -ErrorAction SilentlyContinue) { return ,$script:languages }
+            return @()
+        }
         function Invoke-InputProfileInstall {
             param($Tip, $Flags)
             $script:nativeCalls++
