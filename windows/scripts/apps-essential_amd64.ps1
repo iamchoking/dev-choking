@@ -118,37 +118,48 @@ function Invoke-AppWinget {
 
 function Install-EssentialApp {
     param($App)
+    $evidence = Get-LocalAppEvidence $App
+    if ($evidence) {
+        Write-Host "[dev-choking] $($App.Id) is already installed ($evidence); skipping."
+        if ($App.Id -eq 'Microsoft.VisualStudioCode') { Set-VSCodeContextMenu -SkipIfMissing }
+        return
+    }
+    $lookup = Invoke-AppWinget @('list', '--id', $App.Id, '--exact', '--source', 'winget',
+        '--accept-source-agreements', '--disable-interactivity')
+    if ($lookup.ExitCode -eq 0) {
+        Write-Host "[dev-choking] $($App.Id) is already installed (WinGet); skipping."
+        if ($App.Id -eq 'Microsoft.VisualStudioCode') { Set-VSCodeContextMenu -SkipIfMissing }
+        return
+    }
+    # APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND = 0x8A150014.
+    if ($lookup.ExitCode -ne -1978335212) {
+        throw "Could not check $($App.Id) (WinGet exit $($lookup.ExitCode)). Resolve this error before rerunning: $($lookup.Output)"
+    }
     $installArguments = if ($App.Id -eq 'Microsoft.VisualStudioCode') {
         if (Get-Process -Name Code, Code-Insiders, 'VSCodeSetup*', 'VSCodeUserSetup*', 'CodeSetup-stable*' -ErrorAction SilentlyContinue) {
             throw 'Save your work and close all VS Code windows. Let any VS Code update finish, then rerun apps-essential_amd64.cmd to apply the context-menu options.'
         }
-        # Reapply installer tasks even for an existing VS Code installation.
-        @('install', '--force', $App.Id, '--exact', '--source', 'winget', '--architecture', 'x64',
+        @('install', '--id', $App.Id, '--exact', '--source', 'winget', '--architecture', 'x64',
             '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity', '--override',
             '/verysilent /suppressmsgboxes /norestart /log /mergetasks=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath')
     } else {
-        $evidence = Get-LocalAppEvidence $App
-        if ($evidence) {
-            Write-Host "[dev-choking] $($App.Id) is already installed ($evidence); skipping."
-            return
-        }
-        $lookup = Invoke-AppWinget @('list', '--id', $App.Id, '--exact', '--source', 'winget',
-            '--accept-source-agreements', '--disable-interactivity')
-        if ($lookup.ExitCode -eq 0) {
-            Write-Host "[dev-choking] $($App.Id) is already installed (WinGet); skipping."
-            return
-        }
-        # APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND = 0x8A150014.
-        # Any other error means detection failed, rather than proving the app absent.
-        if ($lookup.ExitCode -ne -1978335212) {
-            throw "Could not check $($App.Id) (WinGet exit $($lookup.ExitCode)). Resolve this error before rerunning: $($lookup.Output)"
-        }
         @('install', '--id', $App.Id, '--exact', '--source', 'winget',
             '--architecture', 'x64', '--scope', 'machine', '--silent', '--accept-package-agreements',
             '--accept-source-agreements', '--disable-interactivity')
     }
     Write-Host "[dev-choking] Installing $($App.Id)..."
     $installation = Invoke-AppWinget -ShowOutput -Arguments $installArguments
+    # A stale source can contain an older hash after Google updates its installer.
+    # Keep verification enabled; refresh the source and retry only once.
+    if ($App.Id -eq 'Google.Chrome' -and $installation.ExitCode -eq -1978335215) {
+        Write-Warning 'Chrome installer hash did not match. Refreshing the WinGet source and retrying once.'
+        $refresh = Invoke-AppWinget -ShowOutput -Arguments @('source', 'update', '--name', 'winget')
+        if ($refresh.ExitCode -ne 0) { throw "WinGet source refresh failed (exit $($refresh.ExitCode)). Check your network and rerun." }
+        $installation = Invoke-AppWinget -ShowOutput -Arguments $installArguments
+        if ($installation.ExitCode -eq -1978335215) {
+            throw 'Chrome installer hash still does not match the WinGet manifest. Try again after the package is updated, or install Chrome from https://www.google.com/chrome/ and rerun this script.'
+        }
+    }
     if ($installation.ExitCode -ne 0) {
         if ($App.Id -eq 'Microsoft.VisualStudioCode') {
             throw "VS Code installation failed with exit code $($installation.ExitCode). Close VS Code and let any update finish before retrying. Check the latest 'Setup Log*.txt' in %TEMP% for the installer error."

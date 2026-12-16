@@ -59,28 +59,22 @@ apps-essential_amd64.cmd
 ```
 
 The script installs the x64 versions of VS Code, Google Chrome, and **Google Drive
-for desktop** (`Google.GoogleDrive`) using `winget`. It reruns the VS Code installer
-to apply its context-menu options, and skips Chrome and Google Drive when already
+for desktop** (`Google.GoogleDrive`) using `winget`, skipping each app when already
 installed. Open Google Drive afterward and sign in to configure synchronization.
 
 It also sets Git's global commit identity to `iamchoking`
 (`iamchoking247@gmail.com`), matching `ubuntu/ubuntu-basic.sh`.
 
 Keep the `scripts` folder alongside `apps-essential_amd64.cmd`. Before
-downloading Chrome or Google Drive, the helper checks Windows installation records,
+downloading an app, the helper checks Windows installation records,
 registered and standard executable paths, and finally WinGet. This covers standard
 installations made through Chocolatey or downloaded installers, including current-user apps.
-An existing Chrome or Google Drive installation is skipped without upgrading it.
+Existing apps are skipped without upgrading them.
 WinGet lookup errors stop setup instead of being mistaken for a missing app.
 
-Save your work, close all VS Code windows, and let any pending VS Code update
-finish before running the script. It stops with instructions if VS Code or its
-installer is still running. For VS Code, it uses this command even when already
-installed:
-
-```cmd
-winget install --force Microsoft.VisualStudioCode --exact --source winget --architecture x64 --accept-package-agreements --accept-source-agreements --disable-interactivity --override "/verysilent /suppressmsgboxes /norestart /log /mergetasks=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath"
-```
+If VS Code needs installation, close any running VS Code installer or updater first.
+The installer enables file associations and adds VS Code to PATH. Existing VS Code
+installations are not changed to add those installer options.
 
 The `addcontextmenufolders` task enables **Open with Code** when right-clicking a
 folder or the background inside a folder; `addcontextmenufiles` enables it for files.
@@ -89,10 +83,15 @@ file, folder, folder-background, and drive menus, and notifies Explorer immediat
 Windows 11's installer can register only its modern menu; direct registration also
 covers the classic menu shown by **Show more options**. `settings.cmd` repairs
 these entries for an existing VS Code installation without reinstalling VS Code.
-The task list has no literal single quotes. `/norestart` leaves restarting to you,
-and `/log` writes `Setup Log*.txt` to `%TEMP%` for troubleshooting. Installer exit
+The installer uses `/norestart`, and `/log` writes `Setup Log*.txt` to `%TEMP%`
+for troubleshooting. Installer exit
 code 1 means setup failed to initialize; an already-running VS Code updater can
 cause this. Close VS Code, allow the update to finish, then retry.
+
+If Chrome's installer hash does not match, the script refreshes the WinGet source
+and retries once with hash verification enabled. If it still fails, try again after
+the WinGet package is updated, or install Chrome from [Google](https://www.google.com/chrome/)
+and rerun the script.
 
 After installation, it opens **Settings > Apps > Default apps**:
 
@@ -100,6 +99,16 @@ After installation, it opens **Settings > Apps > Default apps**:
 * **Windows 10:** click the current **Web browser**, then choose **Google Chrome**.
 
 See [Chrome's default-browser instructions](https://support.google.com/chrome/answer/95417?hl=en).
+
+### Optional apps (amd64/x64)
+
+```cmd
+apps-optional.cmd
+```
+
+This installs Codex CLI (`OpenAI.Codex`), skipping it if already installed.
+It requests administrator privileges when needed and reuses the app installer
+helpers in `scripts`. Open a new terminal and run `codex` to sign in.
 
 ### 4. Apply personal Windows settings
 

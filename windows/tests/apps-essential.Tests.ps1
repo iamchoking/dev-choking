@@ -3,7 +3,8 @@
 $ErrorActionPreference = 'Stop'
 $setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/apps-essential_amd64.ps1'
 . $setupScript
-$apps = @(Get-EssentialApps)
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/apps-optional.ps1')
+$apps = @(Get-EssentialApps) + @(Get-OptionalApps)
 
 function Assert-Condition {
     param([bool]$Condition, [string]$Message)
@@ -79,7 +80,7 @@ function Assert-Condition {
     . $setupScript
     function Get-LocalAppEvidence { param($App) return $script:evidence }
     function Get-Process { param($Name, $ErrorAction) return $null }
-    function Set-VSCodeContextMenu { }
+    function Set-VSCodeContextMenu { param([switch]$SkipIfMissing) $script:menuCalls++ }
     function Invoke-AppWinget {
         param([string[]]$Arguments, [switch]$ShowOutput)
         $script:calls.Add($Arguments -join ' ')
@@ -88,7 +89,7 @@ function Assert-Condition {
         }
         Assert-Condition $ShowOutput 'Installer output must be shown'
         if ($Arguments -contains 'Microsoft.VisualStudioCode') {
-            Assert-Condition ($Arguments -contains '--force' -and $Arguments -contains '--override' -and $Arguments -contains 'x64') 'Wrong VS Code installer options'
+            Assert-Condition (-not ($Arguments -contains '--force') -and $Arguments -contains '--override' -and $Arguments -contains 'x64') 'Wrong VS Code installer options'
             $overrideIndex = [Array]::IndexOf($Arguments, '--override')
             Assert-Condition ($Arguments[$overrideIndex + 1] -ceq '/verysilent /suppressmsgboxes /norestart /log /mergetasks=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath') 'VS Code override must reach WinGet as one argument without literal single quotes'
         } else {
@@ -99,27 +100,59 @@ function Assert-Condition {
     foreach ($app in $apps) {
         foreach ($case in @('local-installed', 'winget-installed', 'absent', 'lookup-error', 'install-error')) {
             $script:calls = [System.Collections.Generic.List[string]]::new()
+            $script:menuCalls = 0
             $script:evidence = if ($case -eq 'local-installed') { 'Windows installation record' } else { $null }
             $script:lookupExit = if ($case -eq 'winget-installed') { 0 } elseif ($case -eq 'lookup-error') { -1978335217 } else { -1978335212 }
-            $script:installExit = if ($case -eq 'install-error') { -1978335215 } else { 0 }
+            $script:installExit = if ($case -eq 'install-error') { -1978335217 } else { 0 }
             $failed = $false
             try { Install-EssentialApp $app *> $null } catch { $failed = $true }
             $isVSCode = $app.Id -eq 'Microsoft.VisualStudioCode'
-            $expectedFailure = $case -eq 'install-error' -or (-not $isVSCode -and $case -eq 'lookup-error')
+            $expectedFailure = $case -in @('install-error', 'lookup-error')
             Assert-Condition ($failed -eq $expectedFailure) "Wrong outcome for $($app.Id): $case"
-            $expectedCalls = if ($isVSCode) { 1 } elseif ($case -eq 'local-installed') { 0 } elseif ($case -in @('absent', 'install-error')) { 2 } else { 1 }
+            $expectedCalls = if ($case -eq 'local-installed') { 0 } elseif ($case -in @('absent', 'install-error')) { 2 } else { 1 }
             Assert-Condition ($script:calls.Count -eq $expectedCalls) "Unexpected download attempt for $($app.Id): $case"
+            if ($isVSCode) { Assert-Condition ($script:menuCalls -eq [int](-not $expectedFailure)) "Wrong VS Code menu setup: $case" }
         }
     }
-    Write-Host 'PASS: VS Code always applies installer tasks; Chrome/Drive skip existing installs; lookup/install failures propagate.'
+    Write-Host 'PASS: all apps skip existing installs; VS Code menu setup and errors are handled.'
 }
 
 & {
     . $setupScript
+    function Get-LocalAppEvidence { param($App) return $null }
+    function Invoke-AppWinget { return [pscustomobject]@{ExitCode = -1978335212; Output = 'Not found'} }
     function Get-Process { param($Name, $ErrorAction) return [pscustomobject]@{ProcessName = 'CodeSetup-stable'} }
-    function Invoke-AppWinget { throw 'WinGet must not run while VS Code is updating' }
     $failure = $null
     try { Install-EssentialApp $apps[0] *> $null } catch { $failure = $_ }
     Assert-Condition ($null -ne $failure -and $failure.Exception.Message -match 'Let any VS Code update finish') 'Missing instructions for an active VS Code updater'
     Write-Host 'PASS: an active VS Code updater prevents a conflicting installation.'
+}
+
+Assert-Condition (-not (@(Get-EssentialApps).Id -contains 'OpenAI.Codex')) 'Codex must be optional.'
+Assert-Condition (@(Get-OptionalApps).Id -contains 'OpenAI.Codex') 'Optional apps must include Codex.'
+
+& {
+    . $setupScript
+    function Get-LocalAppEvidence { param($App) return $null }
+    function Invoke-AppWinget {
+        param([string[]]$Arguments, [switch]$ShowOutput)
+        $script:calls.Add($Arguments[0])
+        if ($Arguments[0] -eq 'list') { return [pscustomobject]@{ExitCode = -1978335212; Output = ''} }
+        if ($Arguments[0] -eq 'source') { return [pscustomobject]@{ExitCode = $script:refreshExit; Output = ''} }
+        $script:attempts++
+        $exit = if ($script:attempts -eq 1 -or $script:secondMismatch) { -1978335215 } else { 0 }
+        return [pscustomobject]@{ExitCode = $exit; Output = ''}
+    }
+    foreach ($case in @('success', 'still-mismatched', 'refresh-failed')) {
+        $script:calls = [System.Collections.Generic.List[string]]::new()
+        $script:attempts = 0
+        $script:secondMismatch = $case -eq 'still-mismatched'
+        $script:refreshExit = if ($case -eq 'refresh-failed') { 1 } else { 0 }
+        $failure = $null
+        try { Install-EssentialApp $apps[1] *> $null } catch { $failure = $_ }
+        Assert-Condition (($null -ne $failure) -eq ($case -ne 'success')) "Wrong hash retry result: $case"
+        Assert-Condition ($script:attempts -eq $(if ($case -eq 'refresh-failed') { 1 } else { 2 })) "Wrong installer retry count: $case"
+        if ($case -eq 'still-mismatched') { Assert-Condition ($failure.Exception.Message -match 'google.com/chrome') 'Missing official fallback.' }
+    }
+    Write-Host 'PASS: Chrome hash mismatch refreshes the source and retries once, with failures reported.'
 }
