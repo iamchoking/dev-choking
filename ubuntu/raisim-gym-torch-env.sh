@@ -92,7 +92,7 @@ else
         nvcc --version
     else
         echo "NVCC cannot detect cuda. Adding explicit PATH into [profile.d]"
-        sudo cp -f ~/dev-choking/ubuntu/assets/cuda_path.sh /etc/profile.d/
+        sudo cp -f ~/dev-choking/ubuntu/scripts/cuda_path.sh /etc/profile.d/
         sudo chmod +x /etc/profile.d/cuda_path.sh
 
         source /etc/profile.d/cuda_path.sh
